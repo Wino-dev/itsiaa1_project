@@ -1,7 +1,10 @@
-from fastapi import FastAPI
-from database import get_connection
+import os
 
+from pwdlib import PasswordHash
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
+from database import get_connection
 
 app = FastAPI()
 app.add_middleware(
@@ -12,6 +15,11 @@ app.add_middleware(
     allow_headers=["Content-Type"],
 )
 
-@app.get("/", status_code=200)
-def login(email, password):
-    pass
+password_hash = PasswordHash.recommended()
+DUMMY_HASH = password_hash.hash("dummy-password")
+SESSION_SECONDS = 60 * 60 * 24
+COOKIE_SETTINGS ={
+    "httponly": True,   
+    "secure": os.getenv("COOKIE_SECURE", "true") == "true",
+    "samesite": "lax",  
+}
