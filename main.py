@@ -1,4 +1,5 @@
 import os
+import hashlib
 
 from pwdlib import PasswordHash
 from fastapi import FastAPI
@@ -29,4 +30,7 @@ COOKIE_SETTINGS ={
 class Credentials(BaseModel):
     email:    str = Field(min_length=5, max_length=100)
     password: str = Field(min_length=8, max_length= 128)
+    
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
     
