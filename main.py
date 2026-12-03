@@ -54,7 +54,12 @@ class PatientCredentials(BaseModel):
     birthday:       date = Field()
     contact_number: str = Field(max_length=20)
     email:          str = Field(min_length=5, max_length=100)
-    
+
+class ServiceCredentials(BaseModel):
+    id: str = Field(min_length=8, max_length=8)
+    name: str = Field(min_length=2, max_length=50)
+    description: str = Field(max_length=255)
+
 def current_user(session: str | None = Cookie(default=None), db=Depends(get_connection)):
     if session is None:
         raise HTTPException(401, "Not logged in")
@@ -184,3 +189,26 @@ def register_patient(data: PatientCredentials, db: MySQLConnection = Depends(get
         db.rollback()
         raise HTTPException(409, "One of the fields already exists!")
     return {"message": "Registered"}
+
+@app.post("/add-service", status_code=201)
+def add_service(data: ServiceCredentials, db: MySQLConnection = Depends(get_connection)):
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            """INSERT INTO services (
+                id, 
+                name, 
+                description) 
+                VALUES (%s, %s, %s)""", 
+            (
+                data.id,
+                data.name,
+                data.description
+            )
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "One of the fields already exists!")
+    return {"message": "Service added"}
+
