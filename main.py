@@ -52,8 +52,8 @@ class PatientCredentials(BaseModel):
     middle_name:    str = Field(max_length=50)
     last_name:      str = Field(max_length=50)
     birthday:       date = Field()
-    contact_number: str = Field(max_length=20)
-    email:          str = Field(min_length=5, max_length=100)
+    contact_number: str | None = Field(default=None, max_length=20)
+    email:          str | None = Field(default=None, min_length=5, max_length=100)
     
 def current_user(session: str | None = Cookie(default=None), db=Depends(get_connection)):
     if session is None:
