@@ -1,8 +1,9 @@
 import os
 import hashlib
+import secrets
 
 from pwdlib import PasswordHash
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Cookie, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from mysql.connector import MySQLConnection, IntegrityError
@@ -45,6 +46,30 @@ class LoginCredentials(BaseModel):
     email:    str = Field(min_length=5, max_length=100)
     password: str = Field(min_length=8, max_length= 128)
     
+class PatientCredentials(BaseModel):
+    id:             str = Field(min_length=8, max_length=8)
+    first_name:     str = Field(min_length=2, max_length=100)
+    middle_name:    str = Field(max_length=50)
+    last_name:      str = Field(max_length=50)
+    birthday:       date = Field()
+    contact_number: str = Field(max_length=20)
+    email:          str = Field(min_length=5, max_length=100)
+    
+def current_user(session: str | None = Cookie(default=None), db=Depends(get_connection)):
+    if session is None:
+        raise HTTPException(401, "Not logged in")
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT u.id, u.email FROM sessions s "
+        "JOIN users u ON u.id = s.user_id "
+        "WHERE s.token_hash = %s AND s.expires_at > UTC_TIMESTAMP()",
+        (hash_token(session),),
+    )
+    row = cursor.fetchone()
+    if not row:
+        raise HTTPException(401, "Session invalid or expired")
+    return {"id": row[0], "username": row[1]}
+    
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -85,6 +110,31 @@ def register(data: RegisteringStaffCredentials, db: MySQLConnection = Depends(ge
         raise HTTPException(409, "One of the fields already exists!")
     return {"message": "Registered"}
 
+@app.post("/login", status_code=200)
+def login_account(data: LoginCredentials, response: Response, db: MySQLConnection = Depends(get_connection)):
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT id, password_hash FROM staffs WHERE email= %s", (data.email,),
+    )
+    row = cursor.fetchone()
+    
+    valid = password_hash.verify(data.password, row[1] if row else DUMMY_HASH)
+    
+    if not row or not valid:
+        raise HTTPException(401, "Invalid email or password!")
+    
+    token = secrets.token_urlsafe(32)
+    
+    cursor.execute(
+        "INSERT INTO sessions (token_hash, staff_id, expires_at)"
+        "VALUES (%s, %s, UTC_TIMESTAMP() + INTERVAL %s SECOND)",
+        (hash_token(token), row[0], SESSION_SECONDS),
+    )
+    db.commit()
+    
+    response.set_cookie("session", token, max_age=SESSION_SECONDS, **COOKIE_SETTINGS)
+    return {"message": "Logged in!"}
+
 @app.post("/debug-login", status_code=200)
 def verify_account(data: LoginCredentials, db: MySQLConnection = Depends(get_connection)):
     cursor = db.cursor()
@@ -104,3 +154,33 @@ def list_accounts(db: MySQLConnection = Depends(get_connection)):
     cursor = db.cursor(dictionary=True)
     cursor.execute("SELECT * FROM staffs")
     return cursor.fetchall()
+
+@app.post("/register-patient", status_code=201)
+def register_patient(data: PatientCredentials, db: MySQLConnection = Depends(get_connection)):
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            """INSERT INTO patients (
+                id, 
+                first_name, 
+                middle_name, 
+                last_name, 
+                birthday, 
+                contact_number, 
+                email) 
+                VALUES (%s, %s, %s, %s, %s, %s, %s)""", 
+            (
+                data.id,
+                data.first_name,
+                data.middle_name,
+                data.last_name,
+                data.birthday,
+                data.contact_number,
+                data.email
+            )
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "One of the fields already exists!")
+    return {"message": "Registered"}
