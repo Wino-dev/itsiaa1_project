@@ -35,7 +35,7 @@ class RegisteringStaffCredentials(BaseModel):
     id: str = Field(min_length=5, max_length=5)
     department_id: str = Field(min_length=8, max_length=8)
     first_name: str = Field(min_length=2, max_length=100)
-    middle_name: str = Field(max_length=50)
+    middle_name: str | None= Field(max_length=50)
     last_name: str = Field(max_length=50)
     role: str = Field(max_length=50)
     contact_number: str = Field(max_length=20)
@@ -50,11 +50,11 @@ class LoginCredentials(BaseModel):
 class PatientCredentials(BaseModel):
     id:             str = Field(min_length=8, max_length=8)
     first_name:     str = Field(min_length=2, max_length=100)
-    middle_name:    str = Field(max_length=50)
+    middle_name:    str | None = Field(max_length=50)
     last_name:      str = Field(max_length=50)
     birthday:       date = Field()
-    contact_number: str = Field(max_length=20)
-    email:          str = Field(min_length=5, max_length=100)
+    contact_number: str | None = Field(default=None, max_length=20)
+    email:          str | None = Field(default=None, min_length=5, max_length=100)
 
 class ServiceCredentials(BaseModel):
     id: str = Field(min_length=8, max_length=8)
@@ -82,6 +82,7 @@ def current_user(session: str | None = Cookie(default=None), db=Depends(get_conn
     cursor.execute(
         "SELECT st.id, st.email FROM sessions se "
         "JOIN staffs st ON st.id = se.user_id "
+
         "WHERE se.token_hash = %s AND se.expires_at > UTC_TIMESTAMP()",
         (hash_token(session),),
     )
