@@ -73,7 +73,7 @@ class AppointmentCredentials(BaseModel):
     scheduled_date_time: datetime = Field()
     reason: str = Field(max_length=255)
     status: str = Field(min_length=15, max_length=15)
-    staff_id_list: List[str] = Field(max_length=255)
+    staff_id_list: List[str] = Field(min_length=1)
 
 def current_user(session: str | None = Cookie(default=None), db=Depends(get_connection)):
     if session is None:
@@ -258,8 +258,12 @@ def add_appointment(data: AppointmentCredentials, db: MySQLConnection = Depends(
             )
         )
         
-        cursor.execute()
-    except IntegrityError:
+        db.commit()
+    except IntegrityError as error:
         db.rollback()
-        raise HTTPException(409, "One of the fields already exists!")
+        if error.errno == 1062:             # duplicate key
+            raise HTTPException(409, "This appointment or assignment already exists")
+        if error.errno == 1452:             # foreign key failed
+            raise HTTPException(400, "Patient or staff does not exist")
+        raise HTTPException(400, "Invalid data")
     return {"message": "Appointment added"}
