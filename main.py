@@ -1,3 +1,4 @@
+from ast import List
 import os
 import hashlib
 import secrets
@@ -7,7 +8,7 @@ from fastapi import FastAPI, Depends, HTTPException, Cookie, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from mysql.connector import MySQLConnection, IntegrityError
-from datetime import date
+from datetime import date, datetime
 
 from database import get_connection
 
@@ -54,14 +55,34 @@ class PatientCredentials(BaseModel):
     birthday:       date = Field()
     contact_number: str | None = Field(default=None, max_length=20)
     email:          str | None = Field(default=None, min_length=5, max_length=100)
-    
+
+class ServiceCredentials(BaseModel):
+    id: str = Field(min_length=8, max_length=8)
+    name: str = Field(min_length=2, max_length=50)
+    description: str = Field(max_length=255)
+
+class ServiceCredentials(BaseModel):
+    id: str = Field(min_length=8, max_length=8)
+    name: str = Field(min_length=2, max_length=50)
+    description: str = Field(max_length=255)
+
+class AppointmentCredentials(BaseModel):
+    id: str = Field(min_length=11, max_length=11)
+    patient_id: str = Field(min_length=8, max_length=8)
+    staffs_assigned_id: str = Field(min_length=7, max_length=7)
+    scheduled_date_time: datetime = Field()
+    reason: str = Field(max_length=255)
+    status: str = Field(min_length=15, max_length=15)
+    staff_id_list: List[str] = Field(min_length=1)
+
 def current_user(session: str | None = Cookie(default=None), db=Depends(get_connection)):
     if session is None:
         raise HTTPException(401, "Not logged in")
     cursor = db.cursor()
     cursor.execute(
         "SELECT st.id, st.email FROM sessions se "
-        "JOIN staffs st ON u.id = se.user_id "
+        "JOIN staffs st ON st.id = se.user_id "
+
         "WHERE se.token_hash = %s AND se.expires_at > UTC_TIMESTAMP()",
         (hash_token(session),),
     )
@@ -184,3 +205,66 @@ def register_patient(data: PatientCredentials, db: MySQLConnection = Depends(get
         db.rollback()
         raise HTTPException(409, "One of the fields already exists!")
     return {"message": "Registered"}
+
+@app.post("/add-service", status_code=201)
+def add_service(data: ServiceCredentials, db: MySQLConnection = Depends(get_connection)):
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            """INSERT INTO services (
+                id, 
+                name, 
+                description) 
+                VALUES (%s, %s, %s)""", 
+            (
+                data.id,
+                data.name,
+                data.description
+            )
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "One of the fields already exists!")
+    return {"message": "Service added"}
+
+@app.post("/add-appointment", status_code=201)
+def add_appointment(data: AppointmentCredentials, db: MySQLConnection = Depends(get_connection)):
+    cursor = db.cursor()
+    try:
+        for staff_id in data.staff_id_list:
+            cursor.execute("""
+                INSERT INTO staffs_assigned (id, staff_id) VALUES
+                (%s, %s)""",
+                (
+                    data.staffs_assigned_id, staff_id
+                )
+            )
+            
+        cursor.execute("""
+            INSERT INTO appointments (id, 
+                                      patient_id, 
+                                      staffs_assigned_id, 
+                                      scheduled_date_time,
+                                      reason,
+                                      status) 
+            VALUES (%s, %s, %s, %s, %s, %s)""",
+            (
+                data.id, 
+                data.patient_id, 
+                data.staffs_assigned_id, 
+                data.scheduled_date_time,
+                data.reason,
+                data.status
+            )
+        )
+        
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        if error.errno == 1062:             # duplicate key
+            raise HTTPException(409, "This appointment or assignment already exists")
+        if error.errno == 1452:             # foreign key failed
+            raise HTTPException(400, "Patient or staff does not exist")
+        raise HTTPException(400, "Invalid data")
+    return {"message": "Appointment added"}
