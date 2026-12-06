@@ -8,7 +8,7 @@ from fastapi import FastAPI, Depends, HTTPException, Cookie, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from mysql.connector import MySQLConnection, IntegrityError
-from datetime import date
+from datetime import date, datetime
 
 from database import get_connection
 
@@ -67,9 +67,10 @@ class ServiceCredentials(BaseModel):
     description: str = Field(max_length=255)
 
 class AppointmentCredentials(BaseModel):
+    id: str = Field(min_length=11, max_length=11)
     patient_id: str = Field(min_length=8, max_length=8)
     staffs_assigned_id: str = Field(min_length=7, max_length=7)
-    date: date = Field()
+    scheduled_date_time: datetime = Field()
     reason: str = Field(max_length=255)
     status: str = Field(min_length=15, max_length=15)
     staff_id_list: List[str] = Field(max_length=255)
@@ -79,9 +80,9 @@ def current_user(session: str | None = Cookie(default=None), db=Depends(get_conn
         raise HTTPException(401, "Not logged in")
     cursor = db.cursor()
     cursor.execute(
-        "SELECT u.id, u.email FROM sessions s "
-        "JOIN users u ON u.id = s.user_id "
-        "WHERE s.token_hash = %s AND s.expires_at > UTC_TIMESTAMP()",
+        "SELECT st.id, st.email FROM sessions se "
+        "JOIN staffs st ON st.id = se.user_id "
+        "WHERE se.token_hash = %s AND se.expires_at > UTC_TIMESTAMP()",
         (hash_token(session),),
     )
     row = cursor.fetchone()
@@ -226,57 +227,95 @@ def add_service(data: ServiceCredentials, db: MySQLConnection = Depends(get_conn
         raise HTTPException(409, "One of the fields already exists!")
     return {"message": "Service added"}
 
-
-@app.post("/service-credential", status_code=201)
-def add_appointment(data: ServiceCredentials, db: MySQLConnection = Depends(get_connection)):  
+@app.post("/add-appointment", status_code=201)
+def add_appointment(data: AppointmentCredentials, db: MySQLConnection = Depends(get_connection)):
     cursor = db.cursor()
     try:
-        cursor.execute(
-            """INSERT INTO service-credential
-            (
-                id, 
-                name, 
-                description,
+        for staff_id in data.staff_id_list:
+            cursor.execute("""
+                INSERT INTO staffs_assigned (id, staff_id) VALUES
+                (%s, %s)""",
+                (
+                    data.staffs_assigned_id, staff_id
+                )
             )
-                VALUES (%s, %s, %s,)""", 
+            
+        cursor.execute("""
+            INSERT INTO appointments (id, 
+                                      patient_id, 
+                                      staffs_assigned_id, 
+                                      scheduled_date_time,
+                                      reason,
+                                      status) 
+            VALUES (%s, %s, %s, %s, %s, %s)""",
             (
-                data.id,
-                data.name,
-                data.description
-            )
-        )
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(409, "One of the fields already exists!")
-    return {"message": "Appointment added"}
-
-@app.post("/appointment-credential", status_code=201)
-def add_appointment(data: AppointmentCredentials, db: MySQLConnection = Depends(get_connection)):  
-    cursor = db.cursor()
-    try:
-        cursor.execute(
-            """INSERT INTO appointment-credential
-            (
-                patient_id, 
-                staffs_assigned_id, 
-                date,
-                reason,
-                status,
-                staff_id_list
-            )
-                VALUES (%s, %s, %s, %s, %s, %s)""", 
-            (
-                data.patient_id,
-                data.staffs_assigned_id,
-                data.date,
+                data.id, 
+                data.patient_id, 
+                data.staffs_assigned_id, 
+                data.scheduled_date_time,
                 data.reason,
-                data.status,
-                ','.join(data.staff_id_list)
+                data.status
             )
         )
-        db.commit()
+        
+        cursor.execute()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "One of the fields already exists!")
     return {"message": "Appointment added"}
+
+# DEPRECIATED, USE /add-appointment
+
+# @app.post("/service-credential", status_code=201)
+# def add_appointment(data: ServiceCredentials, db: MySQLConnection = Depends(get_connection)):  
+#     cursor = db.cursor()
+#     try:
+#         cursor.execute(
+#             """INSERT INTO service-credential
+#             (
+#                 id, 
+#                 name, 
+#                 description,
+#             )
+#                 VALUES (%s, %s, %s,)""", 
+#             (
+#                 data.id,
+#                 data.name,
+#                 data.description
+#             )
+#         )
+#         db.commit()
+#     except IntegrityError:
+#         db.rollback()
+#         raise HTTPException(409, "One of the fields already exists!")
+#     return {"message": "Appointment added"}
+
+# @app.post("/appointment-credential", status_code=201)
+# def add_appointment(data: AppointmentCredentials, db: MySQLConnection = Depends(get_connection)):  
+#     cursor = db.cursor()
+#     try:
+#         cursor.execute(
+#             """INSERT INTO appointment-credential
+#             (
+#                 patient_id, 
+#                 staffs_assigned_id, 
+#                 date,
+#                 reason,
+#                 status,
+#                 staff_id_list
+#             )
+#                 VALUES (%s, %s, %s, %s, %s, %s)""", 
+#             (
+#                 data.patient_id,
+#                 data.staffs_assigned_id,
+#                 data.date,
+#                 data.reason,
+#                 data.status,
+#                 ','.join(data.staff_id_list)
+#             )
+#         )
+#         db.commit()
+#     except IntegrityError:
+#         db.rollback()
+#         raise HTTPException(409, "One of the fields already exists!")
+#     return {"message": "Appointment added"}
