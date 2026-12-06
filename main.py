@@ -1,3 +1,4 @@
+from ast import List
 import os
 import hashlib
 import secrets
@@ -59,6 +60,19 @@ class ServiceCredentials(BaseModel):
     id: str = Field(min_length=8, max_length=8)
     name: str = Field(min_length=2, max_length=50)
     description: str = Field(max_length=255)
+
+class ServiceCredentials(BaseModel):
+    id: str = Field(min_length=8, max_length=8)
+    name: str = Field(min_length=2, max_length=50)
+    description: str = Field(max_length=255)
+
+class AppointmentCredentials(BaseModel):
+    patient_id: str = Field(min_length=8, max_length=8)
+    staffs_assigned_id: str = Field(min_length=7, max_length=7)
+    date: date = Field()
+    reason: str = Field(max_length=255)
+    status: str = Field(min_length=15, max_length=15)
+    staff_id_list: List[str] = Field(max_length=255)
 
 def current_user(session: str | None = Cookie(default=None), db=Depends(get_connection)):
     if session is None:
@@ -212,3 +226,57 @@ def add_service(data: ServiceCredentials, db: MySQLConnection = Depends(get_conn
         raise HTTPException(409, "One of the fields already exists!")
     return {"message": "Service added"}
 
+
+@app.post("/service-credential", status_code=201)
+def add_appointment(data: ServiceCredentials, db: MySQLConnection = Depends(get_connection)):  
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            """INSERT INTO service-credential
+            (
+                id, 
+                name, 
+                description,
+            )
+                VALUES (%s, %s, %s,)""", 
+            (
+                data.id,
+                data.name,
+                data.description
+            )
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "One of the fields already exists!")
+    return {"message": "Appointment added"}
+
+@app.post("/appointment-credential", status_code=201)
+def add_appointment(data: AppointmentCredentials, db: MySQLConnection = Depends(get_connection)):  
+    cursor = db.cursor()
+    try:
+        cursor.execute(
+            """INSERT INTO appointment-credential
+            (
+                patient_id, 
+                staffs_assigned_id, 
+                date,
+                reason,
+                status,
+                staff_id_list
+            )
+                VALUES (%s, %s, %s, %s, %s, %s)""", 
+            (
+                data.patient_id,
+                data.staffs_assigned_id,
+                data.date,
+                data.reason,
+                data.status,
+                ','.join(data.staff_id_list)
+            )
+        )
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "One of the fields already exists!")
+    return {"message": "Appointment added"}
