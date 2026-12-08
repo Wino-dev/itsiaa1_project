@@ -1,16 +1,13 @@
-from ast import List
-import os
-import hashlib
 import secrets
 
-from pwdlib import PasswordHash
 from fastapi import FastAPI, Depends, HTTPException, Cookie, Response
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
-from mysql.connector import MySQLConnection, IntegrityError
-from datetime import date, datetime
 
+from credentials import RegisteringStaffCredentials, LoginCredentials, PatientCredentials, ServiceCredentials, AppointmentCredentials
+from mysql.connector import MySQLConnection, IntegrityError
 from database import get_connection
+from utilities import current_user, hash_token
+from config import DUMMY_HASH, SESSION_SECONDS, COOKIE_SETTINGS, password_hash
 
 app = FastAPI()
 
@@ -21,78 +18,6 @@ app.add_middleware(
     allow_methods=["GET", "POST"],
     allow_headers=["Content-Type"],
 )
-
-password_hash = PasswordHash.recommended()
-DUMMY_HASH = password_hash.hash("dummy-password")
-SESSION_SECONDS = 60 * 60 * 24
-COOKIE_SETTINGS ={
-    "httponly": True,   
-    "secure": os.getenv("COOKIE_SECURE", "true") == "true",
-    "samesite": "lax",  
-}
-
-class RegisteringStaffCredentials(BaseModel):
-    id: str = Field(min_length=5, max_length=5)
-    department_id: str = Field(min_length=8, max_length=8)
-    first_name: str = Field(min_length=2, max_length=100)
-    middle_name: str | None= Field(max_length=50)
-    last_name: str = Field(max_length=50)
-    role: str = Field(max_length=50)
-    contact_number: str = Field(max_length=20)
-    email: str = Field(min_length=5, max_length=100)
-    birthday: date = Field()
-    password: str = Field(min_length=8, max_length=128)
-
-class LoginCredentials(BaseModel):
-    email:    str = Field(min_length=5, max_length=100)
-    password: str = Field(min_length=8, max_length= 128)
-    
-class PatientCredentials(BaseModel):
-    id:             str = Field(min_length=8, max_length=8)
-    first_name:     str = Field(min_length=2, max_length=100)
-    middle_name:    str | None = Field(max_length=50)
-    last_name:      str = Field(max_length=50)
-    birthday:       date = Field()
-    contact_number: str | None = Field(default=None, max_length=20)
-    email:          str | None = Field(default=None, min_length=5, max_length=100)
-
-class ServiceCredentials(BaseModel):
-    id: str = Field(min_length=8, max_length=8)
-    name: str = Field(min_length=2, max_length=50)
-    description: str = Field(max_length=255)
-
-class ServiceCredentials(BaseModel):
-    id: str = Field(min_length=8, max_length=8)
-    name: str = Field(min_length=2, max_length=50)
-    description: str = Field(max_length=255)
-
-class AppointmentCredentials(BaseModel):
-    id: str = Field(min_length=11, max_length=11)
-    patient_id: str = Field(min_length=8, max_length=8)
-    staffs_assigned_id: str = Field(min_length=7, max_length=7)
-    scheduled_date_time: datetime = Field()
-    reason: str = Field(max_length=255)
-    status: str = Field(min_length=15, max_length=15)
-    staff_id_list: List[str] = Field(min_length=1)
-
-def current_user(session: str | None = Cookie(default=None), db=Depends(get_connection)):
-    if session is None:
-        raise HTTPException(401, "Not logged in")
-    cursor = db.cursor()
-    cursor.execute(
-        "SELECT st.id, st.email FROM sessions se "
-        "JOIN staffs st ON st.id = se.user_id "
-
-        "WHERE se.token_hash = %s AND se.expires_at > UTC_TIMESTAMP()",
-        (hash_token(session),),
-    )
-    row = cursor.fetchone()
-    if not row:
-        raise HTTPException(401, "Session invalid or expired")
-    return {"id": row[0], "username": row[1]}
-    
-def hash_token(token: str) -> str:
-    return hashlib.sha256(token.encode()).hexdigest()
 
 @app.post("/register", status_code=201)
 def register(data: RegisteringStaffCredentials, db: MySQLConnection = Depends(get_connection)):
